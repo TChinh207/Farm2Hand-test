@@ -1,0 +1,169 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+enum Role {
+  GUEST
+  FARMER
+  ADMIN
+}
+
+enum SlotStatus {
+  OPEN
+  FULL
+  CLOSED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+  CANCELLED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum GrowthStage {
+  PLANTED
+  FLOWERING
+  FRUITING
+  HARVESTED
+}
+
+model User {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  role         Role          @default(GUEST)
+  avatarUrl    String?
+  createdAt    DateTime      @default(now())
+
+  farms        Farm[]
+  bookings     Booking[]
+  journeys     CropJourney[]
+  journeyLogs  JourneyLog[]
+}
+
+model Province {
+  code      String  @id // VD: "HP", "HD"
+  name      String
+  region    String
+  isActive  Boolean @default(false)
+  farms     Farm[]
+}
+
+model Farm {
+  id             String        @id @default(uuid())
+  ownerId        String
+  owner          User          @relation(fields: [ownerId], references: [id])
+  provinceCode   String
+  province       Province      @relation(fields: [provinceCode], references: [code])
+  name           String
+  slug           String        @unique
+  cropType       String        // VD: "Vải thiều", "Táo Bàng La", "Tỏi Kinh Môn"
+  seasonMonths   Int[]         // VD: [5, 6] hoặc [11, 12, 1]
+  address        String
+  allergyWarning String?       // Cảnh báo dị ứng (VD: Lạc đỏ, phấn hoa)
+  description    String
+  images         String[]
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+
+  packages       TourPackage[]
+  slots          FarmSlot[]
+  bookings       Booking[]
+  journeys       CropJourney[]
+}
+
+model TourPackage {
+  id            String    @id @default(uuid())
+  farmId        String
+  farm          Farm      @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  title         String
+  durationHours Int
+  priceAdult    Int
+  priceChild    Int
+  includes      String[]  // VD: ["Hái quả tại vườn", "Ăn trưa cơm quê", "Nhận 2kg nông sản"]
+  hasJourney    Boolean   @default(true) // Có kèm theo dõi cây trồng từ xa hay không
+  bookings      Booking[]
+}
+
+model FarmSlot {
+  id          String     @id @default(uuid())
+  farmId      String
+  farm        Farm       @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  date        DateTime   @db.Date
+  startTime   String     // VD: "08:00"
+  endTime     String     // VD: "16:00"
+  capacity    Int
+  bookedCount Int        @default(0)
+  status      SlotStatus @default(OPEN)
+  bookings    Booking[]
+
+  @@unique([farmId, date, startTime])
+}
+
+model Booking {
+  id            String        @id @default(uuid())
+  bookingCode   String        @unique // VD: "F2H-892341"
+  userId        String
+  user          User          @relation(fields: [userId], references: [id])
+  farmId        String
+  farm          Farm          @relation(fields: [farmId], references: [id])
+  slotId        String
+  slot          FarmSlot      @relation(fields: [slotId], references: [id])
+  packageId     String
+  package       TourPackage   @relation(fields: [packageId], references: [id])
+  guestsAdult   Int
+  guestsChild   Int           @default(0)
+  totalAmount   Int
+  paymentStatus PaymentStatus @default(PENDING)
+  bookingStatus BookingStatus @default(CONFIRMED)
+  note          String?
+  expiresAt     DateTime      // Hạn thanh toán (createdAt + 15 phút)
+  createdAt     DateTime      @default(now())
+
+  journey       CropJourney?
+}
+
+model CropJourney {
+  id                  String       @id @default(uuid())
+  bookingId           String       @unique
+  booking             Booking      @relation(fields: [bookingId], references: [id])
+  userId              String
+  user                User         @relation(fields: [userId], references: [id])
+  farmId              String
+  farm                Farm         @relation(fields: [farmId], references: [id])
+  plantName           String
+  treeCode            String       // Mã cây gắn thẻ tại vườn (VD: "VT-TH-042")
+  currentStage        GrowthStage  @default(PLANTED)
+  expectedHarvestDate DateTime?
+  shippingAddress     String?
+  deliveryStatus      String       @default("GROWING") // GROWING | PACKING | SHIPPED | DELIVERED
+  createdAt           DateTime     @default(now())
+
+  logs                JourneyLog[]
+}
+
+model JourneyLog {
+  id        String      @id @default(uuid())
+  journeyId String
+  journey   CropJourney @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  loggedBy  String
+  author    User        @relation(fields: [loggedBy], references: [id])
+  stage     GrowthStage
+  note      String
+  photoUrl  String
+  createdAt DateTime    @default(now())
+}
